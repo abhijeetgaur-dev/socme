@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Background Gradient -->
+    <radialGradient id="bgGradient" cx="50%" cy="40%" r="65%">
+      <stop offset="0%" stop-color="#161c2e" />
+      <stop offset="60%" stop-color="#0b0e17" />
+      <stop offset="100%" stop-color="#05070a" />
+    </radialGradient>
+
+    <!-- Border Gradient -->
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.6" />
+      <stop offset="50%" stop-color="#818cf8" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#c084fc" stop-opacity="0.6" />
+    </linearGradient>
+
+    <!-- Beam & Node Gradient 1 (Cyan to Indigo) -->
+    <linearGradient id="beamGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00f2fe" />
+      <stop offset="100%" stop-color="#4facfe" />
+    </linearGradient>
+
+    <!-- Beam & Node Gradient 2 (Blue to Violet) -->
+    <linearGradient id="beamGrad2" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#6366f1" />
+      <stop offset="100%" stop-color="#a855f7" />
+    </linearGradient>
+
+    <!-- Center Orb Gradient -->
+    <linearGradient id="coreOrbGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="30%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#6366f1" />
+    </linearGradient>
+
+    <!-- Glow Filter -->
+    <filter id="neonGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="12" result="blur1" />
+      <feGaussianBlur stdDeviation="24" result="blur2" />
+      <feMerge>
+        <feMergeNode in="blur2" />
+        <feMergeNode in="blur1" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <!-- Soft Ambient Glow -->
+    <filter id="ambient" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="40" />
+    </filter>
+  </defs>
+
+  <!-- Squircle Base -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bgGradient)" stroke="url(#borderGrad)" stroke-width="4" />
+
+  <!-- Ambient Backdrop Glow behind graphic -->
+  <circle cx="256" cy="256" r="140" fill="#4f46e5" opacity="0.25" filter="url(#ambient)" />
+  <circle cx="256" cy="256" r="80" fill="#00f2fe" opacity="0.2" filter="url(#ambient)" />
+
+  <!-- Radiating Signal Waves (Broadcast Aura) -->
+  <g opacity="0.2" stroke="#38bdf8" stroke-width="3" fill="none" stroke-linecap="round">
+    <path d="M 176 130 C 220 100 292 100 336 130" stroke-dasharray="6 8" />
+    <path d="M 140 370 C 90 310 90 202 140 142" stroke-dasharray="6 8" />
+    <path d="M 372 142 C 422 202 422 310 372 370" stroke-dasharray="6 8" />
+  </g>
+
+  <!-- Network Connectors / Pulse Beams -->
+  <g filter="url(#neonGlow)">
+    <!-- Central Node to Top-Right (Twitter / X) -->
+    <path d="M 256 256 L 350 162" stroke="url(#beamGrad1)" stroke-width="12" stroke-linecap="round" />
+    
+    <!-- Central Node to Top-Left (Bluesky) -->
+    <path d="M 256 256 L 162 162" stroke="url(#beamGrad1)" stroke-width="12" stroke-linecap="round" />
+
+    <!-- Central Node to Bottom-Center (LinkedIn) -->
+    <path d="M 256 256 L 256 376" stroke="url(#beamGrad2)" stroke-width="12" stroke-linecap="round" />
+
+    <!-- Secondary Cross Connection (Network Mesh) -->
+    <path d="M 162 162 C 256 120 256 120 350 162" stroke="url(#beamGrad1)" stroke-width="5" stroke-opacity="0.7" fill="none" stroke-linecap="round" />
+    <path d="M 162 162 C 170 300 210 350 256 376" stroke="url(#beamGrad2)" stroke-width="5" stroke-opacity="0.6" fill="none" stroke-linecap="round" />
+    <path d="M 350 162 C 342 300 302 350 256 376" stroke="url(#beamGrad2)" stroke-width="5" stroke-opacity="0.6" fill="none" stroke-linecap="round" />
+  </g>
+
+  <!-- Satellite Nodes (Destinations) -->
+  <g filter="url(#neonGlow)">
+    <!-- Top Left Node (Bluesky Sky-Blue) -->
+    <circle cx="162" cy="162" r="28" fill="#0085ff" stroke="#ffffff" stroke-width="4" />
+    <circle cx="162" cy="162" r="10" fill="#ffffff" />
+
+    <!-- Top Right Node (Twitter Electric White/Cyan) -->
+    <circle cx="350" cy="162" r="28" fill="#00d2ff" stroke="#ffffff" stroke-width="4" />
+    <circle cx="350" cy="162" r="10" fill="#ffffff" />
+
+    <!-- Bottom Center Node (LinkedIn Vibrant Royal Blue) -->
+    <circle cx="256" cy="376" r="30" fill="#6366f1" stroke="#ffffff" stroke-width="4" />
+    <circle cx="256" cy="376" r="11" fill="#ffffff" />
+
+    <!-- Broadcast Waves emerging from Central Core -->
+    <circle cx="256" cy="256" r="64" fill="none" stroke="url(#beamGrad1)" stroke-width="4" stroke-opacity="0.4" />
+    <circle cx="256" cy="256" r="80" fill="none" stroke="url(#beamGrad2)" stroke-width="2.5" stroke-dasharray="8 8" stroke-opacity="0.3" />
+
+    <!-- Central Super-Core Orb -->
+    <circle cx="256" cy="256" r="40" fill="url(#coreOrbGrad)" stroke="#ffffff" stroke-width="6" />
+    <circle cx="256" cy="256" r="16" fill="#ffffff" />
+  </g>
+
+  <!-- Sparkle Accent on Center Orb -->
+  <path d="M 256 226 L 259 253 L 286 256 L 259 259 L 256 286 L 253 259 L 226 256 L 253 253 Z" fill="#ffffff" opacity="0.9" />
+</svg>
