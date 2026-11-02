@@ -395,29 +395,98 @@ export function AccountsTab({ accounts, onRefresh }: AccountsTabProps) {
 
             {selectedPlatform === 'linkedin' && (
               <>
-                <div className="p-3.5 rounded-xl bg-blue-950/20 border border-blue-800/30 text-xs text-blue-300 space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-medium">
+                <div className="p-4 rounded-xl bg-blue-950/20 border border-blue-800/30 text-xs text-blue-300 space-y-2.5">
+                  <div className="flex items-center gap-1.5 font-medium text-white">
                     <Info className="w-4 h-4 text-blue-400" />
-                    How to get your LinkedIn Token:
+                    LinkedIn Developer App Setup:
                   </div>
-                  <ol className="list-decimal list-inside space-y-0.5 text-blue-200/80 pl-1">
-                    <li>Create an app on <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer" className="underline hover:text-white inline-flex items-center gap-0.5">LinkedIn Developers <ExternalLink className="w-3 h-3" /></a></li>
-                    <li>Add the product &quot;Share on LinkedIn&quot; and &quot;Sign In with LinkedIn using OpenID Connect&quot;</li>
-                    <li>Use the OAuth Token Generator or your app credentials to generate an Access Token with <code>w_member_social</code> and <code>openid, profile, email</code> scopes.</li>
+                  <ol className="list-decimal list-inside space-y-1 text-blue-200/90 pl-1">
+                    <li>Go to your app in the <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer" className="underline hover:text-white inline-flex items-center gap-0.5">LinkedIn Developer Portal <ExternalLink className="w-3 h-3" /></a></li>
+                    <li>Under the <strong>Auth</strong> tab, add this Authorized redirect URL:</li>
                   </ol>
+                  <div className="flex items-center gap-2 p-2 rounded-lg bg-neutral-950 border border-blue-800/50">
+                    <code className="text-[11px] text-sky-300 font-mono flex-1 select-all break-all">
+                      http://localhost:3000/api/auth/callback/linkedin
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard.writeText('http://localhost:3000/api/auth/callback/linkedin')}
+                      className="px-2 py-1 rounded bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 text-[10px] font-medium border border-blue-500/30 shrink-0"
+                    >
+                      Copy URI
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-blue-300/80">
+                    Under the <strong>Products</strong> tab, enable <em>Share on LinkedIn</em> and <em>Sign In with LinkedIn using OpenID Connect</em>.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-neutral-950/60 border border-neutral-800 space-y-3">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-neutral-300">
+                    Option A: 1-Click Connect (Recommended)
+                  </h4>
+                  <p className="text-xs text-neutral-400">
+                    Found under the <strong>Auth</strong> tab of your LinkedIn Developer App:
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-300 mb-1">
+                        Client ID
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="77..."
+                        value={formValues.clientId || ''}
+                        onChange={(e) => handleFieldChange('clientId', e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-300 mb-1">
+                        Client Secret
+                      </label>
+                      <input
+                        type="password"
+                        placeholder="Secret..."
+                        value={formValues.clientSecret || ''}
+                        onChange={(e) => handleFieldChange('clientSecret', e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!formValues.clientId || !formValues.clientSecret}
+                    onClick={() => {
+                      const state = btoa(JSON.stringify({ clientId: formValues.clientId, clientSecret: formValues.clientSecret }));
+                      const redirect = encodeURIComponent(`${window.location.origin}/api/auth/callback/linkedin`);
+                      const scope = encodeURIComponent('openid profile email w_member_social');
+                      window.location.href = `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${formValues.clientId}&redirect_uri=${redirect}&scope=${scope}&state=${state}`;
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Authorize with LinkedIn (1-Click)</span>
+                  </button>
+                </div>
+
+                <div className="relative flex py-1 items-center">
+                  <div className="flex-grow border-t border-neutral-800"></div>
+                  <span className="flex-shrink mx-3 text-xs text-neutral-500 font-medium">OR</span>
+                  <div className="flex-grow border-t border-neutral-800"></div>
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                    LinkedIn User OAuth Access Token
+                    Option B: Paste OAuth Access Token Directly
                   </label>
                   <textarea
-                    rows={3}
-                    required
-                    placeholder="AQV..."
+                    rows={2}
+                    placeholder="AQV... (Generated from Developer Portal Tools > OAuth 2.0 Tools)"
                     value={formValues.accessToken || ''}
                     onChange={(e) => handleFieldChange('accessToken', e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
                   />
                 </div>
               </>
