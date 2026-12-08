@@ -1,4 +1,4 @@
-import { BskyAgent, RichText } from '@atproto/api';
+import { AppBskyEmbedImages, BskyAgent, RichText } from '@atproto/api';
 import { PlatformAdapter, PostContent, VerificationResult, PublishResult } from './types';
 
 export const blueskyAdapter: PlatformAdapter = {
@@ -59,7 +59,7 @@ export const blueskyAdapter: PlatformAdapter = {
     await rt.detectFacets(agent);
 
     // Upload media images if provided
-    let embed: any = undefined;
+    let embed: AppBskyEmbedImages.Main | undefined;
     if (content.media && content.media.length > 0) {
       const uploadedImages = [];
       for (const file of content.media.slice(0, 4)) {
@@ -68,7 +68,7 @@ export const blueskyAdapter: PlatformAdapter = {
         });
         uploadedImages.push({
           image: uploadRes.data.blob,
-          alt: file.fileName || 'Attached image',
+          alt: '',
         });
       }
 
@@ -78,7 +78,7 @@ export const blueskyAdapter: PlatformAdapter = {
       };
     }
 
-    const postPayload: any = {
+    const postPayload: Parameters<typeof agent.post>[0] = {
       $type: 'app.bsky.feed.post',
       text: rt.text,
       facets: rt.facets,

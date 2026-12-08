@@ -1,21 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAccount, savePost } from '@/lib/storage';
+import { rejectForeignRequest } from '@/lib/requestGuard';
 import { getAdapter } from '@/lib/adapters';
+import { countChars, textFor } from '@/lib/textLength';
 import { PLATFORMS, PlatformId, PlatformPublishResult, HistoricalPost, PublishRequest } from '@/types';
 
 export async function POST(req: NextRequest) {
+  const blocked = rejectForeignRequest(req);
+  if (blocked) return blocked;
+
   try {
     const body: PublishRequest = await req.json();
-    const { text, customOverrides = {}, media = [], targetPlatforms = [] } = body;
+    const { text, customOverrides = {}, media = [], targetPlatforms: requested = [] } = body;
+    const targetPlatforms = [...new Set(requested)].filter((p) => p in PLATFORMS);
 
-    if (!targetPlatforms || targetPlatforms.length === 0) {
+    if (targetPlatforms.length === 0) {
       return NextResponse.json(
         { error: 'Please select at least one social media platform.' },
         { status: 400 }
       );
     }
 
-    if (!text && media.length === 0) {
+    const empty = targetPlatforms.some((p) => !textFor(p, text, customOverrides)?.trim());
+    if (empty && media.length === 0) {
       return NextResponse.json(
         { error: 'Post must contain text or at least one media attachment.' },
         { status: 400 }
@@ -52,17 +59,16 @@ export async function POST(req: NextRequest) {
         };
       }
 
-      const platformText = (customOverrides[platform] !== undefined && customOverrides[platform] !== '')
-        ? customOverrides[platform]!
-        : text;
+      const platformText = textFor(platform, text, customOverrides);
 
       // Character limit check
       const config = PLATFORMS[platform];
-      if (platformText.length > config.charLimit) {
+      const length = countChars(platform, platformText);
+      if (length > config.charLimit) {
         return {
           platform,
           success: false,
-          error: `Content length (${platformText.length}) exceeds ${config.name} limit of ${config.charLimit} characters.`,
+          error: `Content length (${length}) exceeds ${config.name} limit of ${config.charLimit} characters.`,
           timestamp,
         };
       }
@@ -110,7 +116,7 @@ export async function POST(req: NextRequest) {
     const historicalRecord: HistoricalPost = {
       id: `post_${Date.now()}`,
       createdAt: new Date().toISOString(),
-      text,
+      text: text || textFor(targetPlatforms[0], text, customOverrides),
       mediaCount: media.length,
       results,
     };

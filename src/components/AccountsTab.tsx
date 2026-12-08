@@ -1,564 +1,293 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  PLATFORMS,
-  PlatformId,
-  SocialAccount,
-} from '@/types';
-import {
-  CheckCircle2,
-  AlertTriangle,
-  ExternalLink,
-  RefreshCw,
-  Trash2,
-  KeyRound,
-  ShieldCheck,
-  Info,
-} from 'lucide-react';
+import React, { useState, useSyncExternalStore } from 'react';
+import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, RefreshCw, Trash2 } from 'lucide-react';
+import { PlatformId, PLATFORMS, SocialAccount } from '@/types';
+import { PlatformIcon } from './PlatformIcon';
+
+export interface Notice {
+  success: boolean;
+  message: string;
+}
+
+interface Field {
+  key: string;
+  label: string;
+  placeholder?: string;
+  secret?: boolean;
+}
+
+const FIELDS: Record<PlatformId, Field[]> = {
+  linkedin: [
+    { key: 'clientId', label: 'Client ID', placeholder: '77…' },
+    { key: 'clientSecret', label: 'Client Secret', placeholder: 'WPL_AP1.…', secret: true },
+  ],
+  twitter: [
+    { key: 'apiKey', label: 'API Key (Consumer Key)' },
+    { key: 'apiSecret', label: 'API Key Secret (Consumer Secret)', secret: true },
+    { key: 'accessToken', label: 'Access Token', placeholder: '1234567890-…' },
+    { key: 'accessSecret', label: 'Access Token Secret', secret: true },
+  ],
+  bluesky: [
+    { key: 'identifier', label: 'Handle or email', placeholder: 'you.bsky.social' },
+    { key: 'appPassword', label: 'App password', placeholder: 'xxxx-xxxx-xxxx-xxxx', secret: true },
+  ],
+  mastodon: [
+    { key: 'instanceUrl', label: 'Instance URL', placeholder: 'https://mastodon.social' },
+    { key: 'accessToken', label: 'Access token', secret: true },
+  ],
+};
+
+function Link({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline inline-flex items-center gap-1">
+      {children}
+      <ExternalLink className="w-3 h-3" aria-hidden />
+    </a>
+  );
+}
+
+function CopyBox({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="mt-1.5 flex items-center gap-2 p-2 rounded-lg bg-neutral-950 border border-neutral-800">
+      <code className="flex-1 text-xs text-sky-300 break-all select-all">{value}</code>
+      <button
+        type="button"
+        aria-label="Copy"
+        onClick={async () => {
+          if (!navigator.clipboard) return; // unavailable on plain-http LAN addresses
+          await navigator.clipboard.writeText(value);
+          setCopied(true);
+        }}
+        className="p-1.5 rounded text-neutral-400 hover:text-white hover:bg-neutral-800"
+      >
+        {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+      </button>
+    </span>
+  );
+}
+
+function Steps({ platform, origin }: { platform: PlatformId; origin: string }) {
+  if (platform === 'linkedin') {
+    return (
+      <>
+        <li>Open your app in the <Link href="https://www.linkedin.com/developers/apps">LinkedIn Developer Portal</Link>.</li>
+        <li><b>Products</b> tab: add <b>Share on LinkedIn</b> and <b>Sign In with LinkedIn using OpenID Connect</b>.</li>
+        <li><b>Auth</b> tab: add this exact redirect URL. <CopyBox value={`${origin}/api/auth/callback/linkedin`} /></li>
+        <li>From the same <b>Auth</b> tab, copy the Client ID and Client Secret into the fields below.</li>
+      </>
+    );
+  }
+  if (platform === 'twitter') {
+    return (
+      <>
+        <li><b>Optional.</b> Without keys, SocMe opens X with your post filled in and you click Post, for free. Continue only if you want it fully automatic.</li>
+        <li>Open the <Link href="https://console.x.com">X Developer Console</Link>, create an app, and add credits. Posting costs about $0.015, or $0.20 with a link.</li>
+        <li>In the app&apos;s <b>User authentication settings</b>, choose <b>Read and write</b>. If it asks for a callback URL, use this one. SocMe never calls it. <CopyBox value="http://localhost:3000" /></li>
+        <li><b>After that</b>, generate the API Key and Secret, and the Access Token and Secret. Tokens made before step 3 are read-only and cannot post.</li>
+      </>
+    );
+  }
+  if (platform === 'bluesky') {
+    return <li>In <Link href="https://bsky.app/settings/app-passwords">Bluesky app passwords</Link>, add one named SocMe and paste it below.</li>;
+  }
+  return (
+    <>
+      <li>On your instance, go to <b>Preferences → Development → New application</b>.</li>
+      <li>Tick <code>read</code>, <code>write:statuses</code> and <code>write:media</code>, save, and copy the access token.</li>
+    </>
+  );
+}
+
+const noSubscribe = () => () => {};
 
 interface AccountsTabProps {
   accounts: SocialAccount[];
-  onRefresh: () => void;
+  initialPlatform: PlatformId;
+  initialNotice: Notice | null;
+  onRefresh: () => Promise<void>;
 }
 
-export function AccountsTab({ accounts, onRefresh }: AccountsTabProps) {
-  const [selectedPlatform, setSelectedPlatform] = useState<PlatformId>('bluesky');
-  const [formValues, setFormValues] = useState<Record<string, string>>({});
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [testResult, setTestResult] = useState<{
-    success: boolean;
-    message: string;
-  } | null>(null);
+export function AccountsTab({ accounts, initialPlatform, initialNotice, onRefresh }: AccountsTabProps) {
+  const [platform, setPlatform] = useState<PlatformId>(initialPlatform);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(initialNotice);
+  const origin = useSyncExternalStore(noSubscribe, () => window.location.origin, () => 'http://localhost:3000');
 
-  const currentAccount = accounts.find((a) => a.platform === selectedPlatform);
+  const account = accounts.find((a) => a.platform === platform);
+  const name = PLATFORMS[platform].name;
+  const isLinkedIn = platform === 'linkedin';
+  const hasSavedApp = isLinkedIn && Boolean(account?.credentials.clientId && account.credentials.clientSecret);
 
-  const handleFieldChange = (key: string, val: string) => {
-    setFormValues((prev) => ({ ...prev, [key]: val }));
-    setTestResult(null);
+  const run = async (action: () => Promise<Notice | null>) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      setNotice(await action());
+    } catch (err: unknown) {
+      setNotice({ success: false, message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleSaveAndTest = async (e: React.FormEvent) => {
+  const send = async (url: string, method: string, body?: unknown) => {
+    const res = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return res.json();
+  };
+
+  const connect = (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
-    setTestResult(null);
-
-    try {
-      const res = await fetch('/api/accounts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          platform: selectedPlatform,
-          credentials: formValues,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        setTestResult({
-          success: false,
-          message: data.error || 'Failed to verify account credentials.',
-        });
-      } else {
-        setTestResult({
-          success: true,
-          message: `Successfully connected as ${data.account.username || 'user'}!`,
-        });
-        setFormValues({});
-        onRefresh();
+    void run(async () => {
+      if (isLinkedIn) {
+        const data = await send('/api/auth/linkedin/start', 'POST', values);
+        if (!data.url) return { success: false, message: data.error || 'Could not start LinkedIn sign-in.' };
+        window.location.assign(data.url);
+        return null;
       }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setTestResult({ success: false, message: msg });
-    } finally {
-      setIsSubmitting(false);
-    }
+      const data = await send('/api/accounts', 'POST', { platform, credentials: values });
+      if (!data.success) return { success: false, message: data.error || 'Could not connect.' };
+      setValues({});
+      await onRefresh();
+      return { success: true, message: `Connected as ${data.account.username}.` };
+    });
   };
 
-  const handleTestExisting = async () => {
-    setIsSubmitting(true);
-    setTestResult(null);
-    try {
-      const res = await fetch('/api/accounts/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ platform: selectedPlatform }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setTestResult({
-          success: true,
-          message: `Connection healthy! Verified as ${data.account.username}`,
-        });
-        onRefresh();
-      } else {
-        setTestResult({
-          success: false,
-          message: data.error || 'Connection failed.',
-        });
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setTestResult({ success: false, message: msg });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  const test = () =>
+    run(async () => {
+      const data = await send('/api/accounts/test', 'POST', { platform });
+      await onRefresh();
+      return data.success
+        ? { success: true, message: `Working. Signed in as ${data.account.username}.` }
+        : { success: false, message: data.error || 'Connection failed.' };
+    });
 
-  const handleDisconnect = async () => {
-    if (!confirm(`Are you sure you want to disconnect ${PLATFORMS[selectedPlatform].name}?`)) {
-      return;
-    }
-    setIsSubmitting(true);
-    try {
-      await fetch(`/api/accounts?platform=${selectedPlatform}`, {
-        method: 'DELETE',
-      });
-      setFormValues({});
-      setTestResult({ success: true, message: 'Account disconnected.' });
-      onRefresh();
-    } finally {
-      setIsSubmitting(false);
-    }
+  const disconnect = () => {
+    if (!confirm(`Disconnect ${name}? This deletes its saved keys.`)) return;
+    void run(async () => {
+      const data = await send(`/api/accounts?platform=${platform}`, 'DELETE');
+      if (!data.success) return { success: false, message: data.error || 'Could not disconnect.' };
+      await onRefresh();
+      return { success: true, message: `${name} disconnected.` };
+    });
   };
 
   return (
     <div className="max-w-5xl mx-auto py-8 px-4 sm:px-6">
-      {/* Intro Header */}
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-          <KeyRound className="w-6 h-6 text-sky-400" />
-          Social Account Connections
-        </h1>
-        <p className="text-sm text-neutral-400 mt-1">
-          Connect your social platform credentials. These are stored locally and used only when you broadcast.
-        </p>
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">Accounts</h1>
+      <p className="text-sm text-neutral-400 mt-1 mb-6">Keys are saved in plain text on this computer, in data/store.json.</p>
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
-        {/* Left column: Platform Selection Cards */}
-        <div className="md:col-span-4 space-y-3">
-          {(Object.keys(PLATFORMS) as PlatformId[]).map((pid) => {
-            const config = PLATFORMS[pid];
-            const acc = accounts.find((a) => a.platform === pid);
-            const isConnected = acc?.status === 'connected';
-            const isSelected = selectedPlatform === pid;
-
+      <div className="grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] gap-6">
+        <div className="grid grid-cols-2 md:grid-cols-1 gap-2 content-start">
+          {(Object.keys(PLATFORMS) as PlatformId[]).map((p) => {
+            const acc = accounts.find((a) => a.platform === p);
             return (
               <button
-                key={pid}
+                key={p}
                 onClick={() => {
-                  setSelectedPlatform(pid);
-                  setFormValues({});
-                  setTestResult(null);
+                  setPlatform(p);
+                  setValues({});
+                  setNotice(null);
                 }}
-                className={`w-full text-left p-4 rounded-xl border transition-all flex items-center justify-between ${
-                  isSelected
-                    ? 'bg-neutral-800/90 border-sky-500/60 shadow-lg shadow-sky-500/5'
-                    : 'bg-neutral-900/60 border-neutral-800/80 hover:bg-neutral-800/40 hover:border-neutral-700'
+                aria-current={platform === p ? 'true' : undefined}
+                className={`flex items-center gap-3 p-3 rounded-xl text-left min-w-0 transition-colors ${
+                  platform === p ? 'bg-neutral-800' : 'hover:bg-neutral-900'
                 }`}
               >
-                <div>
-                  <div className="flex items-center gap-2 font-medium text-white">
-                    <span>{config.name}</span>
-                  </div>
-                  <div className="text-xs text-neutral-400 mt-0.5">
-                    {isConnected ? acc?.username : 'Not configured'}
-                  </div>
-                </div>
-
-                <div>
-                  {isConnected ? (
-                    <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                      <CheckCircle2 className="w-3 h-3" />
-                      Active
-                    </span>
-                  ) : acc?.status === 'error' ? (
-                    <span className="flex items-center gap-1 text-[11px] font-medium text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/20">
-                      <AlertTriangle className="w-3 h-3" />
-                      Error
-                    </span>
-                  ) : (
-                    <span className="text-[11px] font-medium text-neutral-500 bg-neutral-800 px-2 py-0.5 rounded-full">
-                      Offline
-                    </span>
-                  )}
-                </div>
+                <PlatformIcon platform={p} className="w-5 h-5 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">{PLATFORMS[p].name}</span>
+                  <span
+                    className={`block text-xs truncate ${
+                      acc?.status === 'connected' ? 'text-emerald-400' : acc ? 'text-rose-400' : 'text-neutral-500'
+                    }`}
+                  >
+                    {acc?.status === 'connected' ? acc.username : acc ? 'Needs attention' : 'Not connected'}
+                  </span>
+                </span>
               </button>
             );
           })}
         </div>
 
-        {/* Right column: Platform Setup Form & Guide */}
-        <div className="md:col-span-8 bg-neutral-900/80 border border-neutral-800 rounded-2xl p-6 shadow-xl">
-          <div className="flex items-center justify-between pb-4 border-b border-neutral-800 mb-6">
-            <div>
-              <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-                <span>Configure {PLATFORMS[selectedPlatform].name}</span>
-              </h2>
-              <p className="text-xs text-neutral-400 mt-0.5">
-                {PLATFORMS[selectedPlatform].description}
-              </p>
-            </div>
-
-            {currentAccount && currentAccount.status === 'connected' && (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleTestExisting}
-                  disabled={isSubmitting}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-700 flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                  title="Verify existing connection"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSubmitting ? 'animate-spin' : ''}`} />
-                  Test Health
+        <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 sm:p-6 space-y-6 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">{name}</h2>
+            {account && (
+              <div className="flex gap-2">
+                <button onClick={test} disabled={busy} className="px-3 py-1.5 rounded-lg text-sm bg-neutral-800 hover:bg-neutral-700 flex items-center gap-1.5 disabled:opacity-50">
+                  <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden /> Test
                 </button>
-                <button
-                  onClick={handleDisconnect}
-                  disabled={isSubmitting}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 border border-rose-500/30 flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                  title="Disconnect account"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Disconnect
+                <button onClick={disconnect} disabled={busy} className="px-3 py-1.5 rounded-lg text-sm text-rose-400 hover:bg-rose-500/10 flex items-center gap-1.5 disabled:opacity-50">
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden /> Disconnect
                 </button>
               </div>
             )}
           </div>
 
-          {/* Test Status Banner */}
-          {testResult && (
+          {(notice || account?.status === 'error') && (
             <div
-              className={`mb-6 p-4 rounded-xl border text-sm flex items-start gap-3 ${
-                testResult.success
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+              role="status"
+              className={`p-4 rounded-xl text-sm flex items-start gap-3 ${
+                notice?.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'
               }`}
             >
-              {testResult.success ? (
-                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-              ) : (
-                <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-              )}
-              <div className="flex-1 break-words">
-                <p className="font-medium">
-                  {testResult.success ? 'Success' : 'Connection Error'}
-                </p>
-                <p className="text-xs mt-0.5 opacity-90">{testResult.message}</p>
-              </div>
+              {notice?.success ? <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden /> : <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden />}
+              <span className="break-words min-w-0">{notice?.message ?? account?.errorMessage}</span>
             </div>
           )}
 
-          {/* Connected Profile Card if Active */}
-          {currentAccount?.status === 'connected' && (
-            <div className="mb-6 p-4 rounded-xl bg-neutral-950/60 border border-neutral-800 flex items-center gap-4">
-              <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-sky-500 to-indigo-500 flex items-center justify-center text-white font-bold text-base overflow-hidden border border-neutral-700">
-                {currentAccount.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={currentAccount.avatarUrl}
-                    alt={currentAccount.username}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  currentAccount.username.slice(0, 2).toUpperCase()
-                )}
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-white">
-                  {currentAccount.displayName || currentAccount.username}
-                </p>
-                <p className="text-xs text-neutral-400">{currentAccount.username}</p>
-                <p className="text-[11px] text-emerald-400 mt-1 flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" />
-                  Credentials verified & ready to broadcast
-                </p>
-              </div>
-            </div>
+          {account?.status === 'connected' && (
+            <p className="text-sm text-neutral-300">
+              Connected as <b>{account.displayName || account.username}</b>
+              {account.expiresAt && `. Reconnect before ${account.expiresAt.slice(0, 10)}`}.
+            </p>
           )}
 
-          {/* Platform-Specific Configuration Forms */}
-          <form onSubmit={handleSaveAndTest} className="space-y-4">
-            {selectedPlatform === 'bluesky' && (
-              <>
-                <div className="p-3.5 rounded-xl bg-sky-950/20 border border-sky-800/30 text-xs text-sky-300 space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-medium">
-                    <Info className="w-4 h-4 text-sky-400" />
-                    How to get your Bluesky App Password:
-                  </div>
-                  <ol className="list-decimal list-inside space-y-0.5 text-sky-200/80 pl-1">
-                    <li>Log in to <a href="https://bsky.app" target="_blank" rel="noreferrer" className="underline hover:text-white">bsky.app</a></li>
-                    <li>Go to <strong>Settings</strong> &gt; <strong>App Passwords</strong></li>
-                    <li>Click <strong>Add App Password</strong>, name it &quot;SocMe&quot;, and copy the generated key.</li>
-                  </ol>
-                </div>
+          <ol className="list-decimal pl-5 space-y-3 text-sm text-neutral-300 leading-relaxed">
+            <Steps platform={platform} origin={origin} />
+          </ol>
 
-                <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                    Bluesky Handle or Email
+          <form onSubmit={connect} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {FIELDS[platform].map((f) => (
+                <div key={`${platform}-${f.key}`}>
+                  <label htmlFor={f.key} className="block text-sm text-neutral-300 mb-1.5">
+                    {f.label}
                   </label>
                   <input
-                    type="text"
-                    required
-                    placeholder="e.g. handle.bsky.social"
-                    value={formValues.identifier || ''}
-                    onChange={(e) => handleFieldChange('identifier', e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                    App Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="xxxx-xxxx-xxxx-xxxx"
-                    value={formValues.appPassword || ''}
-                    onChange={(e) => handleFieldChange('appPassword', e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
-                  />
-                </div>
-              </>
-            )}
-
-            {selectedPlatform === 'twitter' && (
-              <>
-                <div className="p-3.5 rounded-xl bg-neutral-800/50 border border-neutral-700/50 text-xs text-neutral-300 space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-medium text-white">
-                    <Info className="w-4 h-4 text-sky-400" />
-                    How to configure X (Twitter) API Keys:
-                  </div>
-                  <ol className="list-decimal list-inside space-y-0.5 text-neutral-300 pl-1">
-                    <li>Go to <a href="https://developer.x.com/portal/dashboard" target="_blank" rel="noreferrer" className="underline hover:text-white inline-flex items-center gap-0.5">X Developer Portal <ExternalLink className="w-3 h-3" /></a></li>
-                    <li>Ensure User Authentication Settings are set to <strong>Read and Write</strong></li>
-                    <li>Generate your <strong>API Key &amp; Secret</strong> and <strong>Access Token &amp; Secret</strong></li>
-                  </ol>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                      API Key (Consumer Key)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. abcd1234efgh..."
-                      value={formValues.apiKey || ''}
-                      onChange={(e) => handleFieldChange('apiKey', e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                      API Secret
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      placeholder="e.g. secret..."
-                      value={formValues.apiSecret || ''}
-                      onChange={(e) => handleFieldChange('apiSecret', e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                      Access Token
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. 12345-abcd..."
-                      value={formValues.accessToken || ''}
-                      onChange={(e) => handleFieldChange('accessToken', e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                      Access Token Secret
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      placeholder="e.g. access secret..."
-                      value={formValues.accessSecret || ''}
-                      onChange={(e) => handleFieldChange('accessSecret', e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-
-            {selectedPlatform === 'linkedin' && (
-              <>
-                <div className="p-4 rounded-xl bg-blue-950/20 border border-blue-800/30 text-xs text-blue-300 space-y-2.5">
-                  <div className="flex items-center gap-1.5 font-medium text-white">
-                    <Info className="w-4 h-4 text-blue-400" />
-                    LinkedIn Developer App Setup:
-                  </div>
-                  <ol className="list-decimal list-inside space-y-1 text-blue-200/90 pl-1">
-                    <li>Go to your app in the <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer" className="underline hover:text-white inline-flex items-center gap-0.5">LinkedIn Developer Portal <ExternalLink className="w-3 h-3" /></a></li>
-                    <li>Under the <strong>Auth</strong> tab, add this Authorized redirect URL:</li>
-                  </ol>
-                  <div className="flex items-center gap-2 p-2 rounded-lg bg-neutral-950 border border-blue-800/50">
-                    <code className="text-[11px] text-sky-300 font-mono flex-1 select-all break-all">
-                      http://localhost:3000/api/auth/callback/linkedin
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => navigator.clipboard.writeText('http://localhost:3000/api/auth/callback/linkedin')}
-                      className="px-2 py-1 rounded bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 text-[10px] font-medium border border-blue-500/30 shrink-0"
-                    >
-                      Copy URI
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-blue-300/80">
-                    Under the <strong>Products</strong> tab, enable <em>Share on LinkedIn</em> and <em>Sign In with LinkedIn using OpenID Connect</em>.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-neutral-950/60 border border-neutral-800 space-y-3">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-neutral-300">
-                    Option A: 1-Click Connect (Recommended)
-                  </h4>
-                  <p className="text-xs text-neutral-400">
-                    Found under the <strong>Auth</strong> tab of your LinkedIn Developer App:
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-neutral-300 mb-1">
-                        Client ID
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="77..."
-                        value={formValues.clientId || ''}
-                        onChange={(e) => handleFieldChange('clientId', e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-neutral-300 mb-1">
-                        Client Secret
-                      </label>
-                      <input
-                        type="password"
-                        placeholder="Secret..."
-                        value={formValues.clientSecret || ''}
-                        onChange={(e) => handleFieldChange('clientSecret', e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={!formValues.clientId || !formValues.clientSecret}
-                    onClick={() => {
-                      const state = btoa(JSON.stringify({ clientId: formValues.clientId, clientSecret: formValues.clientSecret }));
-                      const redirect = encodeURIComponent(`${window.location.origin}/api/auth/callback/linkedin`);
-                      const scope = encodeURIComponent('openid profile email w_member_social');
-                      window.location.href = `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${formValues.clientId}&redirect_uri=${redirect}&scope=${scope}&state=${state}`;
+                    id={f.key}
+                    type={f.secret ? 'password' : 'text'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    required={!hasSavedApp}
+                    value={values[f.key] ?? ''}
+                    onChange={(e) => {
+                      setValues((prev) => ({ ...prev, [f.key]: e.target.value }));
+                      setNotice(null);
                     }}
-                    className="w-full py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Authorize with LinkedIn (1-Click)</span>
-                  </button>
-                </div>
-
-                <div className="relative flex py-1 items-center">
-                  <div className="flex-grow border-t border-neutral-800"></div>
-                  <span className="flex-shrink mx-3 text-xs text-neutral-500 font-medium">OR</span>
-                  <div className="flex-grow border-t border-neutral-800"></div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                    Option B: Paste OAuth Access Token Directly
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="AQV... (Generated from Developer Portal Tools > OAuth 2.0 Tools)"
-                    value={formValues.accessToken || ''}
-                    onChange={(e) => handleFieldChange('accessToken', e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
+                    placeholder={hasSavedApp ? 'Saved' : f.placeholder}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-sm font-mono placeholder-neutral-600 outline-none focus:border-sky-500"
                   />
                 </div>
-              </>
-            )}
-
-            {selectedPlatform === 'mastodon' && (
-              <>
-                <div className="p-3.5 rounded-xl bg-indigo-950/20 border border-indigo-800/30 text-xs text-indigo-300 space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-medium">
-                    <Info className="w-4 h-4 text-indigo-400" />
-                    How to get your Mastodon Token:
-                  </div>
-                  <ol className="list-decimal list-inside space-y-0.5 text-indigo-200/80 pl-1">
-                    <li>Open your Mastodon instance (e.g. <code>mastodon.social</code>)</li>
-                    <li>Go to <strong>Preferences</strong> &gt; <strong>Development</strong> &gt; <strong>New application</strong></li>
-                    <li>Grant <code>read</code> and <code>write:statuses</code> scopes, submit, and copy your Access Token.</li>
-                  </ol>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                    Mastodon Instance URL
-                  </label>
-                  <input
-                    type="url"
-                    required
-                    placeholder="https://mastodon.social"
-                    value={formValues.instanceUrl || ''}
-                    onChange={(e) => handleFieldChange('instanceUrl', e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                    User Access Token
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="Your personal access token..."
-                    value={formValues.accessToken || ''}
-                    onChange={(e) => handleFieldChange('accessToken', e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono"
-                  />
-                </div>
-              </>
-            )}
-
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-medium text-sm shadow-lg shadow-sky-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {isSubmitting ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Verifying Credentials...</span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Save &amp; Test Connection</span>
-                  </>
-                )}
-              </button>
+              ))}
             </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-neutral-950 font-semibold text-sm disabled:opacity-50"
+            >
+              {busy ? 'Working…' : isLinkedIn ? (account?.status === 'connected' ? 'Reconnect with LinkedIn' : 'Connect with LinkedIn') : 'Save and test'}
+            </button>
           </form>
-        </div>
+        </section>
       </div>
     </div>
   );
 }
-

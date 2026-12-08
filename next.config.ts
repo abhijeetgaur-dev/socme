@@ -1,10 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  allowedDevOrigins: ["localhost:3000", "192.168.*.*", "192.168.1.2:3000"],
-  cacheComponents: true,
-  partialPrefetching: true,
+  agentRules: false, // do not write AGENTS.md into this repo
+  experimental: { agentUpgrade: false },
+  allowedDevOrigins: ["192.168.*.*"],
   turbopack: {
     rules: {
       "*.css": {

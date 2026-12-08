@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { HistoricalPost, PLATFORMS } from '@/types';
 import { Clock, ExternalLink, CheckCircle2, AlertTriangle, Image as ImageIcon, RefreshCw } from 'lucide-react';
 
@@ -8,8 +8,7 @@ export function HistoryTab() {
   const [posts, setPosts] = useState<HistoricalPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchHistory = async () => {
-    setIsLoading(true);
+  const loadHistory = useCallback(async () => {
     try {
       const res = await fetch('/api/posts');
       const data = await res.json();
@@ -21,11 +20,17 @@ export function HistoryTab() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchHistory();
-  }, []);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- state is only set after the fetch resolves
+    void loadHistory();
+  }, [loadHistory]);
+
+  const fetchHistory = () => {
+    setIsLoading(true);
+    void loadHistory();
+  };
 
   const formatDate = (isoString: string) => {
     try {
@@ -46,12 +51,11 @@ export function HistoryTab() {
     <div className="max-w-4xl mx-auto py-8 px-4 sm:px-6">
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-            <Clock className="w-6 h-6 text-sky-400" />
-            Broadcast History
+          <h1 className="text-2xl font-semibold text-white tracking-tight flex items-center gap-2">
+            History
           </h1>
           <p className="text-sm text-neutral-400 mt-1">
-            Audit log of all posts published through SocMe across all your networks.
+            Your last 100 posts and where they went.
           </p>
         </div>
 
@@ -75,9 +79,9 @@ export function HistoryTab() {
           <div className="w-12 h-12 rounded-xl bg-neutral-900 mx-auto flex items-center justify-center text-neutral-500 mb-3">
             <Clock className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-medium text-white mb-1">No broadcasts yet</h3>
+          <h3 className="text-base font-medium text-white mb-1">No posts yet</h3>
           <p className="text-xs text-neutral-400 max-w-sm mx-auto">
-            Once you compose and broadcast your first post, the live status and direct links to each social network will appear here.
+            After you post, links to each network will appear here.
           </p>
         </div>
       ) : (
@@ -107,6 +111,7 @@ export function HistoryTab() {
                   return (
                     <div
                       key={idx}
+                      title={res.error}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border ${
                         res.success
                           ? 'bg-emerald-950/30 border-emerald-800/40 text-emerald-300'

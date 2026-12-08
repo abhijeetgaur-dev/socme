@@ -12,26 +12,6 @@ export interface PlatformConfig {
 }
 
 export const PLATFORMS: Record<PlatformId, PlatformConfig> = {
-  bluesky: {
-    id: 'bluesky',
-    name: 'Bluesky',
-    charLimit: 300,
-    maxMedia: 4,
-    supportedMediaTypes: ['image/jpeg', 'image/png', 'image/webp'],
-    color: '#0085ff',
-    badgeBg: 'bg-sky-500/10 text-sky-400 border-sky-500/20',
-    description: 'Decentralized social app powered by AT Protocol. Uses your handle and App Password.',
-  },
-  twitter: {
-    id: 'twitter',
-    name: 'X (Twitter)',
-    charLimit: 280,
-    maxMedia: 4,
-    supportedMediaTypes: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
-    color: '#ffffff',
-    badgeBg: 'bg-neutral-800 text-neutral-200 border-neutral-700',
-    description: 'Post to X using your Developer Portal API Key & Access Tokens (v2 write access).',
-  },
   linkedin: {
     id: 'linkedin',
     name: 'LinkedIn',
@@ -41,6 +21,26 @@ export const PLATFORMS: Record<PlatformId, PlatformConfig> = {
     color: '#0a66c2',
     badgeBg: 'bg-blue-600/10 text-blue-400 border-blue-500/20',
     description: 'Professional networking platform. Uses your LinkedIn Developer App OAuth token.',
+  },
+  twitter: {
+    id: 'twitter',
+    name: 'X',
+    charLimit: 280,
+    maxMedia: 4,
+    supportedMediaTypes: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
+    color: '#ffffff',
+    badgeBg: 'bg-neutral-800 text-neutral-200 border-neutral-700',
+    description: 'Post to X using your Developer Portal API Key & Access Tokens (v2 write access).',
+  },
+  bluesky: {
+    id: 'bluesky',
+    name: 'Bluesky',
+    charLimit: 300,
+    maxMedia: 4,
+    supportedMediaTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    color: '#0085ff',
+    badgeBg: 'bg-sky-500/10 text-sky-400 border-sky-500/20',
+    description: 'Decentralized social app powered by AT Protocol. Uses your handle and App Password.',
   },
   mastodon: {
     id: 'mastodon',
@@ -93,6 +93,7 @@ export interface SocialAccount {
   status: 'connected' | 'error' | 'disconnected';
   lastTested?: string;
   errorMessage?: string;
+  expiresAt?: string; // when the access token stops working, if known
 }
 
 export interface MediaAttachment {
@@ -115,6 +116,8 @@ export interface PlatformPublishResult {
   success: boolean;
   postId?: string;
   postUrl?: string;
+  /** Set when the user finishes the post by hand; success then means the page was opened. */
+  manualUrl?: string;
   error?: string;
   timestamp: string;
 }

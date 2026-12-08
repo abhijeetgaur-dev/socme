@@ -1,109 +1,68 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdapter } from '@/lib/adapters';
-import { saveAccount, maskAccountCredentials } from '@/lib/storage';
-import { SocialAccount } from '@/types';
+import { linkedinAdapter } from '@/lib/adapters/linkedin';
+import { saveAccount, takePendingLinkedIn } from '@/lib/storage';
+
+const MAX_AGE_MS = 15 * 60 * 1000;
 
 export async function GET(req: NextRequest) {
-  const url = new URL(req.url);
-  const code = url.searchParams.get('code');
-  const error = url.searchParams.get('error');
-  const errorDescription = url.searchParams.get('error_description');
-
-  const origin = url.origin;
-  const redirectUri = `${origin}/api/auth/callback/linkedin`;
-
-  if (error || !code) {
-    const message = errorDescription || error || 'Authorization was cancelled or failed.';
-    return NextResponse.redirect(`${origin}/?tab=accounts&error=${encodeURIComponent(message)}`);
-  }
-
-  // Retrieve stored temporary client credentials or cookies if available
-  // Or check if credentials were sent via state
-  const state = url.searchParams.get('state');
-  let clientId = '';
-  let clientSecret = '';
-
-  if (state) {
-    try {
-      const decoded = JSON.parse(Buffer.from(state, 'base64').toString('utf-8'));
-      clientId = decoded.clientId || '';
-      clientSecret = decoded.clientSecret || '';
-    } catch {
-      // ignore
-    }
-  }
-
-  if (!clientId || !clientSecret) {
-    // Return friendly page explaining how to complete token exchange or manual entry
-    return NextResponse.json(
-      {
-        error: 'Missing LinkedIn Client ID or Client Secret to complete token exchange.',
-        hint: 'Use the 1-Click Connect button from the SocMe Accounts page with your Client ID & Secret filled in.',
-      },
-      { status: 400 }
+  const query = req.nextUrl.searchParams;
+  const back = (params: Record<string, string>) =>
+    NextResponse.redirect(
+      `http://${req.headers.get('host')}/?${new URLSearchParams({ tab: 'accounts', ...params })}`
     );
+
+  const pending = takePendingLinkedIn();
+  if (!pending || pending.state !== query.get('state') || Date.now() - pending.createdAt > MAX_AGE_MS) {
+    return back({ error: 'That LinkedIn sign-in expired or did not start here. Please try again.' });
+  }
+
+  const code = query.get('code');
+  if (!code) {
+    return back({
+      error: query.get('error_description') || query.get('error') || 'LinkedIn sign-in was cancelled.',
+    });
   }
 
   try {
-    // Exchange authorization code for access token
-    const tokenParams = new URLSearchParams({
-      grant_type: 'authorization_code',
-      code,
-      client_id: clientId,
-      client_secret: clientSecret,
-      redirect_uri: redirectUri,
-    });
-
     const tokenRes = await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: tokenParams.toString(),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        client_id: pending.clientId,
+        client_secret: pending.clientSecret,
+        redirect_uri: pending.redirectUri,
+      }),
     });
-
-    if (!tokenRes.ok) {
-      const errText = await tokenRes.text();
-      return NextResponse.redirect(
-        `${origin}/?tab=accounts&error=${encodeURIComponent('Token exchange failed: ' + errText)}`
-      );
+    const token = await tokenRes.json();
+    if (!tokenRes.ok || !token.access_token) {
+      return back({ error: `LinkedIn sign-in failed: ${token.error_description || token.error || tokenRes.status}` });
     }
 
-    const tokenData = await tokenRes.json();
-    const accessToken = tokenData.access_token;
+    const credentials = {
+      accessToken: token.access_token as string,
+      clientId: pending.clientId,
+      clientSecret: pending.clientSecret,
+    };
+    const result = await linkedinAdapter.verify(credentials);
+    if (!result.valid) return back({ error: result.error || 'LinkedIn verification failed.' });
 
-    // Verify token with adapter
-    const adapter = getAdapter('linkedin');
-    if (!adapter) {
-      throw new Error('LinkedIn adapter not available');
-    }
-
-    const verifyResult = await adapter.verify({ accessToken });
-
-    const account: SocialAccount = {
+    saveAccount({
       id: `linkedin_${Date.now()}`,
       platform: 'linkedin',
-      username: verifyResult.username || 'LinkedIn User',
-      displayName: verifyResult.displayName,
-      avatarUrl: verifyResult.avatarUrl,
-      credentials: {
-        accessToken,
-        clientId,
-        clientSecret,
-      },
-      status: verifyResult.valid ? 'connected' : 'error',
+      username: result.username,
+      displayName: result.displayName,
+      avatarUrl: result.avatarUrl,
+      credentials,
+      status: 'connected',
       lastTested: new Date().toISOString(),
-      errorMessage: verifyResult.valid ? undefined : verifyResult.error,
-    };
-
-    saveAccount(account);
-
-    return NextResponse.redirect(`${origin}/?tab=accounts&connected=linkedin`);
+      expiresAt: token.expires_in
+        ? new Date(Date.now() + token.expires_in * 1000).toISOString()
+        : undefined,
+    });
+    return back({ connected: 'linkedin' });
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    return NextResponse.redirect(
-      `${origin}/?tab=accounts&error=${encodeURIComponent(errorMsg)}`
-    );
+    return back({ error: err instanceof Error ? err.message : String(err) });
   }
 }
-
