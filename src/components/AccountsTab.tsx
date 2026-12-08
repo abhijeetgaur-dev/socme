@@ -239,7 +239,10 @@ export function AccountsTab({ accounts, initialPlatform, initialNotice, onRefres
               }`}
             >
               {notice?.success ? <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden /> : <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden />}
-              <span className="break-words min-w-0">{notice?.message ?? account?.errorMessage}</span>
+              <span className="break-words min-w-0">{notice?.message ??
+                (isLinkedIn && !hasSavedApp
+                  ? 'The LinkedIn key saved earlier does not work. Follow the steps below to replace it.'
+                  : account?.errorMessage)}</span>
             </div>
           )}
 
