@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAccount, saveAccount, maskAccountCredentials } from '@/lib/storage';
+import { rejectForeignRequest } from '@/lib/requestGuard';
 import { getAdapter } from '@/lib/adapters';
 import { PlatformId } from '@/types';
 
 export async function POST(req: NextRequest) {
+  const blocked = rejectForeignRequest(req);
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
     const { platform } = body as { platform: PlatformId };

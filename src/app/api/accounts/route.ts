@@ -1,9 +1,11 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getAllAccounts, getAccount, saveAccount, deleteAccount, maskAccountCredentials } from '@/lib/storage';
+import { connection, NextRequest, NextResponse } from 'next/server';
+import { getAllAccounts, saveAccount, deleteAccount, maskAccountCredentials } from '@/lib/storage';
+import { rejectForeignRequest } from '@/lib/requestGuard';
 import { getAdapter } from '@/lib/adapters';
 import { PlatformId, SocialAccount } from '@/types';
 
 export async function GET() {
+  await connection(); // read at request time, never at build time
   try {
     const accounts = getAllAccounts();
     const masked = accounts.map(maskAccountCredentials);
@@ -15,6 +17,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const blocked = rejectForeignRequest(req);
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
     const { platform, credentials } = body as {
@@ -40,6 +45,11 @@ export async function POST(req: NextRequest) {
     // Verify credentials immediately
     const verifyResult = await adapter.verify(credentials);
 
+    // Never replace a saved, possibly working, connection with one that failed.
+    if (!verifyResult.valid) {
+      return NextResponse.json({ success: false, error: verifyResult.error });
+    }
+
     const account: SocialAccount = {
       id: `${platform}_${Date.now()}`,
       platform,
@@ -47,17 +57,15 @@ export async function POST(req: NextRequest) {
       displayName: verifyResult.displayName,
       avatarUrl: verifyResult.avatarUrl,
       credentials,
-      status: verifyResult.valid ? 'connected' : 'error',
+      status: 'connected',
       lastTested: new Date().toISOString(),
-      errorMessage: verifyResult.valid ? undefined : verifyResult.error,
     };
 
     saveAccount(account);
 
     return NextResponse.json({
-      success: verifyResult.valid,
+      success: true,
       account: maskAccountCredentials(account),
-      error: verifyResult.error,
     });
   } catch (err: unknown) {
     const error = err instanceof Error ? err.message : String(err);
@@ -66,6 +74,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const blocked = rejectForeignRequest(req);
+  if (blocked) return blocked;
+
   try {
     const { searchParams } = new URL(req.url);
     const platform = searchParams.get('platform') as PlatformId;

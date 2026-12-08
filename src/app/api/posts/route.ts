@@ -1,7 +1,8 @@
-import { NextResponse } from 'next/server';
+import { connection, NextResponse } from 'next/server';
 import { getPosts } from '@/lib/storage';
 
 export async function GET() {
+  await connection(); // read at request time, never at build time
   try {
     const posts = getPosts();
     return NextResponse.json({ posts });

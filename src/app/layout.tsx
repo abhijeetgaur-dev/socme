@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SocMe - Multi-Platform Social Media Cross-Poster",
-  description: "One-click simultaneous broadcasting to Bluesky, Twitter/X, LinkedIn, and Mastodon.",
+  title: "SocMe",
+  description: "Write once, post to LinkedIn and X.",
 };
 
 export default function RootLayout({
@@ -27,7 +27,7 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col font-sans">{children}</body>
     </html>
   );
 }

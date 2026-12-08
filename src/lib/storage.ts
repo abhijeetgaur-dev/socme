@@ -5,10 +5,20 @@ import { SocialAccount, HistoricalPost, PlatformId } from '@/types';
 interface StoreData {
   accounts: Record<PlatformId, SocialAccount>;
   posts: HistoricalPost[];
+  pendingLinkedIn?: PendingLinkedIn;
 }
 
-const DATA_DIR = path.join(process.cwd(), 'data');
-const DATA_FILE = path.join(DATA_DIR, 'store.json');
+/** An OAuth sign-in that has been started but not yet returned from LinkedIn. */
+export interface PendingLinkedIn {
+  state: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  createdAt: number;
+}
+
+const DATA_DIR = process.env.SOCME_DATA_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), 'data');
+const DATA_FILE = path.join(/*turbopackIgnore: true*/ DATA_DIR, 'store.json');
 
 function ensureDataFile(): StoreData {
   if (!fs.existsSync(DATA_DIR)) {
@@ -28,6 +38,8 @@ function ensureDataFile(): StoreData {
     const content = fs.readFileSync(DATA_FILE, 'utf-8');
     return JSON.parse(content) as StoreData;
   } catch {
+    // Keep the unreadable file: it may hold the only copy of the user's keys.
+    fs.copyFileSync(DATA_FILE, `${DATA_FILE}.corrupt-${Date.now()}`);
     const fallback: StoreData = {
       accounts: {} as Record<PlatformId, SocialAccount>,
       posts: [],
@@ -68,6 +80,23 @@ export function deleteAccount(platform: PlatformId): void {
     delete data.accounts[platform];
     writeDataFile(data);
   }
+}
+
+export function savePendingLinkedIn(pending: PendingLinkedIn): void {
+  const data = ensureDataFile();
+  data.pendingLinkedIn = pending;
+  writeDataFile(data);
+}
+
+/** Returns the pending sign-in and removes it, so each one works only once. */
+export function takePendingLinkedIn(): PendingLinkedIn | null {
+  const data = ensureDataFile();
+  const pending = data.pendingLinkedIn ?? null;
+  if (pending) {
+    delete data.pendingLinkedIn;
+    writeDataFile(data);
+  }
+  return pending;
 }
 
 export function getPosts(): HistoricalPost[] {

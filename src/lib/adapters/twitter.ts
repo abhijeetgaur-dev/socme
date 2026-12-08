@@ -1,30 +1,48 @@
-import { TwitterApi } from 'twitter-api-v2';
+import { ApiResponseError, EUploadMimeType, TwitterApi } from 'twitter-api-v2';
 import { PlatformAdapter, PostContent, VerificationResult, PublishResult } from './types';
+
+const FIELDS = ['apiKey', 'apiSecret', 'accessToken', 'accessSecret'] as const;
+
+function createClient(credentials: Record<string, string>): TwitterApi {
+  const missing = FIELDS.filter((f) => !credentials[f]?.trim());
+  if (missing.length > 0) {
+    throw new Error('All four X keys are required.');
+  }
+  return new TwitterApi({
+    appKey: credentials.apiKey.trim(),
+    appSecret: credentials.apiSecret.trim(),
+    accessToken: credentials.accessToken.trim(),
+    accessSecret: credentials.accessSecret.trim(),
+  });
+}
+
+function describeError(err: unknown): string {
+  if (!(err instanceof ApiResponseError)) {
+    return err instanceof Error ? err.message : String(err);
+  }
+  const detail = err.data?.detail || err.data?.title || err.message;
+  switch (err.code) {
+    case 401:
+      return 'X rejected these keys (401). Check that all four come from the same app and have no missing characters.';
+    case 402:
+      return 'Your X developer account is out of credits (402). Add credits at console.x.com.';
+    case 403:
+      return `X refused this (403): ${detail} If it mentions permissions, set the app to "Read and write", then regenerate the Access Token and Secret. Old tokens stay read-only.`;
+    case 429:
+      return 'X rate limit reached (429). Wait a few minutes and try again.';
+    default:
+      return `X error (${err.code}): ${detail}`;
+  }
+}
 
 export const twitterAdapter: PlatformAdapter = {
   platform: 'twitter',
 
-  async verify(credentials: Record<string, string>): Promise<VerificationResult> {
+  async verify(credentials): Promise<VerificationResult> {
     try {
-      const client = new TwitterApi({
-        appKey: credentials.apiKey.trim(),
-        appSecret: credentials.apiSecret.trim(),
-        accessToken: credentials.accessToken.trim(),
-        accessSecret: credentials.accessSecret.trim(),
-      });
-
-      const user = await client.v2.me({
+      const user = await createClient(credentials).v2.me({
         'user.fields': ['profile_image_url', 'name', 'username'],
       });
-
-      if (!user.data) {
-        return {
-          valid: false,
-          username: 'Unknown',
-          error: 'Could not fetch user details from X (Twitter) API.',
-        };
-      }
-
       return {
         valid: true,
         username: `@${user.data.username}`,
@@ -32,58 +50,30 @@ export const twitterAdapter: PlatformAdapter = {
         avatarUrl: user.data.profile_image_url,
       };
     } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : String(err);
-      return {
-        valid: false,
-        username: 'Unknown',
-        error: errorMsg.includes('401')
-          ? 'Invalid API Keys or Access Tokens. Please double check your credentials.'
-          : errorMsg.includes('403')
-          ? 'Access Forbidden (403). Make sure your Twitter App has "Read and Write" permissions enabled in the Developer Portal, and regenerate your Access Tokens after changing permissions.'
-          : errorMsg,
-      };
+      return { valid: false, username: 'Unknown', error: describeError(err) };
     }
   },
 
-  async publish(content: PostContent, credentials: Record<string, string>): Promise<PublishResult> {
-    const client = new TwitterApi({
-      appKey: credentials.apiKey.trim(),
-      appSecret: credentials.apiSecret.trim(),
-      accessToken: credentials.accessToken.trim(),
-      accessSecret: credentials.accessSecret.trim(),
-    });
-
-    const mediaIds: string[] = [];
-    if (content.media && content.media.length > 0) {
-      for (const file of content.media.slice(0, 4)) {
-        const mediaId = await client.v1.uploadMedia(file.buffer, {
-          mimeType: file.mimeType,
-        });
-        mediaIds.push(mediaId);
+  async publish(content: PostContent, credentials): Promise<PublishResult> {
+    try {
+      const client = createClient(credentials);
+      const mediaIds: string[] = [];
+      for (const file of (content.media ?? []).slice(0, 4)) {
+        // The v1.1 upload endpoint was shut down in 2025; v2 is the only one left.
+        mediaIds.push(
+          await client.v2.uploadMedia(file.buffer, {
+            media_type: file.mimeType as EUploadMimeType,
+          })
+        );
       }
+
+      const tweet = await client.v2.tweet({
+        text: content.text,
+        ...(mediaIds.length > 0 && { media: { media_ids: mediaIds as [string] } }),
+      });
+      return { postId: tweet.data.id, postUrl: `https://x.com/i/status/${tweet.data.id}` };
+    } catch (err: unknown) {
+      throw new Error(describeError(err));
     }
-
-    const tweetPayload: {
-      text: string;
-      media?: { media_ids: [string] | [string, string] | [string, string, string] | [string, string, string, string] };
-    } = {
-      text: content.text,
-    };
-
-    if (mediaIds.length > 0) {
-      tweetPayload.media = {
-        media_ids: mediaIds as unknown as [string],
-      };
-    }
-
-    const tweet = await client.v2.tweet(tweetPayload);
-    const postId = tweet.data.id;
-    const postUrl = `https://x.com/i/status/${postId}`;
-
-    return {
-      postId,
-      postUrl,
-    };
   },
 };
-

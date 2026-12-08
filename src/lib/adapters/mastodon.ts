@@ -74,7 +74,9 @@ export const mastodonAdapter: PlatformAdapter = {
           body: formData,
         });
 
-        if (uploadRes.ok) {
+        if (!uploadRes.ok) {
+          throw new Error(`Mastodon image upload failed (${uploadRes.status}). Check the token has the write:media scope.`);
+        } else {
           const mediaData = await uploadRes.json();
           if (mediaData.id) {
             mediaIds.push(mediaData.id);
